@@ -66,6 +66,22 @@ export function App() {
     }
   };
 
+  const handleFile = async (file: File) => {
+    setError('');
+    setStage('processing');
+    try {
+      setProgressLabel('正在读取录音…');
+      setProgress(0.05);
+      const audioBuffer = await decodeToAudioBuffer(file);
+      setProgressLabel('正在把琴声变成音符…');
+      const notes = await transcribe(audioBuffer, (p) => setProgress(0.1 + p * 0.8));
+      finishWith(notes, false);
+    } catch (e) {
+      setError(humanizeError(e));
+      setStage('error');
+    }
+  };
+
   const runDemo = () => {
     setProgressLabel('正在生成示例报告…');
     setStage('processing');
@@ -97,7 +113,9 @@ export function App() {
         <span className="tagline">AI 钢琴陪练 · 让陪练不再吵架</span>
       </header>
 
-      {stage === 'welcome' && <Welcome onRecord={startRecording} onDemo={runDemo} />}
+      {stage === 'welcome' && (
+        <Welcome onRecord={startRecording} onDemo={runDemo} onFile={handleFile} />
+      )}
 
       {stage === 'recording' && <Recording elapsed={elapsed} onStop={stopRecording} />}
 
@@ -118,7 +136,15 @@ export function App() {
   );
 }
 
-function Welcome({ onRecord, onDemo }: { onRecord: () => void; onDemo: () => void }) {
+function Welcome({
+  onRecord,
+  onDemo,
+  onFile,
+}: {
+  onRecord: () => void;
+  onDemo: () => void;
+  onFile: (file: File) => void;
+}) {
   return (
     <div className="welcome">
       <p className="lead">
@@ -141,6 +167,18 @@ function Welcome({ onRecord, onDemo }: { onRecord: () => void; onDemo: () => voi
       <button className="primary big record" onClick={onRecord}>
         🎤 开始录音
       </button>
+      <label className="ghost upload-label">
+        已经录好了？上传一段录音 →
+        <input
+          type="file"
+          accept="audio/*,video/*"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onFile(f);
+          }}
+        />
+      </label>
       <button className="ghost" onClick={onDemo}>
         没真琴？先看个示例报告 →
       </button>

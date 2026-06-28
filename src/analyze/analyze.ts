@@ -37,10 +37,51 @@ export function interOnsetIntervals(onsets: number[]): number[] {
   return iois;
 }
 
-/** 估算基础节拍时长（秒）：取"正常演奏"区间内 IOI 的中位数，抗离群。 */
+/** 估算"细分脉冲"时长（秒）：取正常演奏区间内 IOI 的中位数。用于节奏均匀度的网格基准。 */
 function estimateBasePulse(iois: number[]): number {
   const playing = iois.filter((d) => d >= 0.06 && d <= 2.0);
   return median(playing.length ? playing : iois);
+}
+
+/**
+ * 用自相关做节拍归纳，估算"四分音符"级别的节拍周期（秒）。
+ * 相比"取 IOI 中位数"，这对密集复音/细分音符鲁棒得多——后者会把最快的细分
+ * 当成节拍，导致 BPM 离谱（真实钢琴录音里我们见过 646 BPM 的错误）。
+ * 限定在 50–180 BPM 的合理区间内搜索。返回周期秒数，数据不足时返回 null。
+ */
+export function estimateBeatPeriod(
+  onsets: number[],
+  duration: number,
+  preferCenter = 0.5, // 偏好的节拍周期中心（秒），~120BPM；用对数高斯加权抑制八度误差
+): number | null {
+  if (onsets.length < 8 || duration <= 0) return null;
+  const bin = 0.02; // 20ms 分辨率
+  const n = Math.max(1, Math.ceil(duration / bin));
+  const sig = new Float64Array(n);
+  for (const t of onsets) {
+    const i = Math.min(n - 1, Math.max(0, Math.floor(t / bin)));
+    sig[i] += 1;
+  }
+  const minPeriod = 0.33; // ~180 BPM
+  const maxPeriod = 1.2; // ~50 BPM
+  const minLag = Math.floor(minPeriod / bin);
+  const maxLag = Math.min(n - 1, Math.ceil(maxPeriod / bin));
+  let bestLag = minLag;
+  let best = -1;
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    let s = 0;
+    for (let i = 0; i + lag < n; i++) s += sig[i] * sig[i + lag];
+    s /= n - lag; // 按重叠长度归一，避免偏向小 lag
+    // 音乐节拍偏好加权：越接近 preferCenter 权重越高，压制 2 倍/0.5 倍周期的八度误差。
+    const period = lag * bin;
+    const w = Math.exp(-0.5 * (Math.log(period / preferCenter) / 0.55) ** 2);
+    s *= w;
+    if (s > best) {
+      best = s;
+      bestLag = lag;
+    }
+  }
+  return best > 0 ? bestLag * bin : null;
 }
 
 // 常见的节拍细分比例（相对基础节拍）：附点、三连音、八分、二分等。
@@ -137,12 +178,12 @@ function scoreDynamics(notes: Note[]): Dimension {
   };
 }
 
-function scorePace(onsets: number[]): { dim: Dimension; bpm: number | null } {
-  const iois = interOnsetIntervals(onsets);
-  const basePulse = estimateBasePulse(iois);
-  const bpm = basePulse > 0 ? Math.round(60 / basePulse) : null;
+function scorePace(onsets: number[], duration: number): { dim: Dimension; bpm: number | null } {
+  // 用自相关节拍归纳估算 BPM（对密集复音鲁棒，避免把细分当节拍）。
+  const beatPeriod = estimateBeatPeriod(onsets, duration);
+  const bpm = beatPeriod ? Math.round(60 / beatPeriod) : null;
 
-  if (onsets.length < 8) {
+  if (onsets.length < 8 || beatPeriod === null) {
     return {
       dim: {
         key: 'pace',
@@ -155,10 +196,13 @@ function scorePace(onsets: number[]): { dim: Dimension; bpm: number | null } {
       bpm,
     };
   }
-  // 把击键事件分成前后两半，比较各自的基础节拍 → 整体速度漂移。
-  const mid = Math.floor(onsets.length / 2);
-  const firstPulse = estimateBasePulse(interOnsetIntervals(onsets.slice(0, mid + 1)));
-  const secondPulse = estimateBasePulse(interOnsetIntervals(onsets.slice(mid)));
+  // 把演奏按时间分成前后两半，各自做节拍归纳，比较 → 整体速度漂移。
+  const mid = duration / 2;
+  const firstHalf = onsets.filter((t) => t <= mid);
+  const secondHalf = onsets.filter((t) => t > mid).map((t) => t - mid);
+  // 以全局节拍为偏好中心，避免某一半锁到 2 倍/0.5 倍周期造成假漂移。
+  const firstPulse = estimateBeatPeriod(firstHalf, mid, beatPeriod) ?? beatPeriod;
+  const secondPulse = estimateBeatPeriod(secondHalf, duration - mid, beatPeriod) ?? beatPeriod;
   const drift = firstPulse > 0 ? Math.abs(secondPulse - firstPulse) / firstPulse : 0;
   const score = clamp(Math.round(100 - drift * 250), 0, 100);
   const direction =
@@ -190,7 +234,7 @@ export function analyze(notes: Note[]): Analysis {
       ? 0
       : Math.max(...sorted.map((n) => n.startTimeSeconds + n.durationSeconds));
 
-  const { dim: paceDim, bpm } = scorePace(onsets);
+  const { dim: paceDim, bpm } = scorePace(onsets, durationSeconds);
   const dimensions: Dimension[] = [
     scoreSteadiness(iois, basePulse),
     scoreFluency(iois, basePulse),
