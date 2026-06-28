@@ -12,8 +12,8 @@ dotenv.config();
 
 const PORT = process.env.PORT || 8787;
 const API_KEY = process.env.GEMINI_API_KEY;
-// Gemini 原生支持音频输入的模型；可用环境变量覆盖（不同时期模型名可能不同）。
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+// Gemini 模型；可用环境变量覆盖（不同时期模型名可能不同）。
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite-preview';
 
 const app = express();
 app.use(cors());
