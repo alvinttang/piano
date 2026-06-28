@@ -425,6 +425,81 @@ button {
   margin-top: 10px;
 }
 
+/* 专业逐项点评 */
+.pro-list {
+  display: grid;
+  gap: 8px;
+}
+.pro-item {
+  background: #fff;
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: var(--shadow);
+}
+.pro-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.pro-aspect {
+  font-weight: 700;
+  font-size: 15px;
+}
+.pro-rating {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--brand-deep);
+  background: #efe9ff;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+.pro-obs {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+
+/* 多视频对比 */
+.report-label {
+  font-weight: 800;
+  font-size: 17px;
+  margin: 22px 0 6px;
+  padding-top: 18px;
+  border-top: 2px dashed #e0dcf3;
+  color: var(--brand-deep);
+}
+.compare-bar {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+  margin-bottom: 8px;
+}
+.compare-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px dashed #eee;
+}
+.compare-row:last-child {
+  border-bottom: none;
+}
+.compare-name {
+  font-size: 14px;
+  color: var(--ink-soft);
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compare-score {
+  font-weight: 800;
+  color: var(--brand-deep);
+}
+
 /* 错误页 */
 .error-view {
   text-align: center;

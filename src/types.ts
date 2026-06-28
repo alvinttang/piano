@@ -49,8 +49,20 @@ export interface Analysis {
   lowConfidence: boolean;
 }
 
+/** 专业逐项点评的单条（像老师的评估量表）。 */
+export interface ProAssessmentItem {
+  /** 维度名，如 音准/节奏/速度/力度与表情/连奏与触键/双手配合/手型与姿势/音乐性 */
+  aspect: string;
+  /** 优秀 / 良好 / 待提高 / 无法判断 */
+  rating: string;
+  /** 具体、专业但家长能懂的观察 */
+  observation: string;
+}
+
 /** 教练层产出：双视角 + 朗读文本 + 练习建议。 */
 export interface Coaching {
+  /** 专业逐项点评（来自会听/看的大模型；规则引擎无此项） */
+  proAssessment?: ProAssessmentItem[];
   /** 给孩子听/看的话：先肯定，再最多 1-2 个鼓励式建议 */
   forChild: string;
   /** 给家长看的话：怎么陪、该说什么、别说什么，零乐理 */

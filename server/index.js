@@ -2,7 +2,8 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 
-dotenv.config();
+// 从本脚本所在目录加载 .env，避免依赖启动时的工作目录。
+dotenv.config({ path: new URL('.env', import.meta.url) });
 
 // ── 小琴童后端 ──────────────────────────────────────────────────────────────
 // 唯一职责：安全持有 Gemini key，把"录音 + 客观分析指标"交给 Gemini，
@@ -13,7 +14,7 @@ dotenv.config();
 const PORT = process.env.PORT || 8787;
 const API_KEY = process.env.GEMINI_API_KEY;
 // Gemini 模型；可用环境变量覆盖（不同时期模型名可能不同）。
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite-preview';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-pro-preview';
 
 const app = express();
 app.use(cors());
@@ -23,51 +24,78 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, hasKey: Boolean(API_KEY), model: MODEL });
 });
 
-// 强制 Gemini 返回与前端 Coaching 一致的结构。
+// 强制 Gemini 返回结构化结果：专业逐项点评 + 家长/孩子双视角。
 const RESPONSE_SCHEMA = {
   type: 'object',
   properties: {
+    // 专业逐项点评（像老师的评估量表）
+    proAssessment: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          aspect: { type: 'string' }, // 如 音准/节奏/速度/力度与表情/连奏与触键/双手配合/手型与姿势/音乐性
+          rating: { type: 'string' }, // 优秀 / 良好 / 待提高 / 无法判断
+          observation: { type: 'string' }, // 具体、专业但家长能懂的观察
+        },
+        required: ['aspect', 'rating', 'observation'],
+      },
+    },
     headline: { type: 'string' },
     forChild: { type: 'string' },
     forParent: { type: 'string' },
     practiceSteps: { type: 'array', items: { type: 'string' } },
     speech: { type: 'string' },
   },
-  required: ['headline', 'forChild', 'forParent', 'practiceSteps', 'speech'],
+  required: ['proAssessment', 'headline', 'forChild', 'forParent', 'practiceSteps', 'speech'],
 };
 
-const SYSTEM_PROMPT = `你是一位温柔、懂儿童心理的钢琴陪练老师，面向"不懂音乐的家长"和正在学琴的孩子。
-你会同时拿到：一段孩子练琴的录音、以及一份客观分析数据（速度/节奏/力度/停顿等，由专门算法得出）。
+const SYSTEM_PROMPT = `你是一位资深的钢琴教师，有丰富的儿童钢琴教学经验，同时懂儿童心理。
+你的评价要专业、具体、有依据，像真正的老师那样；但最终呈现给"不懂音乐的家长"和正在学琴的孩子时，要翻译成他们听得懂、不伤孩子的话。
 
-你的工作方式：
-- 用耳朵听录音，判断算法测不出的东西：是否有明显弹错/迟疑的音、音色是否均匀、连贯性、音乐性。
-- 但客观数据是"事实底线"：当你不确定时，以数据为准，绝不编造数据里没有的问题。
-- 只评论你有把握的地方。听不准的就不说，宁可少说。
+你会拿到：
+- 一段孩子练琴的素材（可能是音频，也可能是视频——如果是视频，请像老师一样既"看"又"听"）。
+- 一份客观分析数据（速度/节奏/力度/停顿等，由专门算法得出）。
 
-【硬性规则】
+【专业评估 proAssessment】请按下列维度逐项给出（只评你有把握的；看/听不清的，rating 填"无法判断"，不要编）：
+- 音准：有没有明显弹错音、迟疑摸音（需要曲谱才能完全确认，没把握就说"需对照曲谱"）。
+- 节奏：音符时值是否准确、节奏型是否清楚。
+- 速度：是否稳定，有无赶拍/拖拍（参考客观数据）。
+- 力度与表情：强弱是否有控制和层次，还是一直一个力度。
+- 连奏与触键：legato 是否连贯，断奏是否干净，触键是否扎实。
+- 双手配合：两手是否整齐，旋律与伴奏的平衡。
+- 手型与姿势：（仅当是视频时）手型是否放松、手腕高度、坐姿、手指是否立起来。
+- 音乐性：分句、呼吸、有没有"在表达"而不只是把音弹出来。
+
+【工作原则】
+- 客观数据是"事实底线"：不确定时以数据为准，绝不编造数据里没有的问题。
+- 专业但克制：宁可少说几条有把握的，也不要堆砌没把握的判断。
+
+【面向家长/孩子的硬性规则】
 1. 永远先真诚肯定做得好的地方，再给建议。
-2. 一次最多指出 1-2 个最值得改进的点，其余正向，绝不负面轰炸。
-3. 输出两个视角：
-   - forChild：给孩子，像游戏闯关、第二人称、温暖鼓励，可用 emoji。
-   - forParent：给家长，零乐理、可照做，必须包含"该说什么 / 别说什么"以避免亲子冲突。
-4. 由你（App）来当"指出问题的人"，让家长只负责鼓励。
-5. practiceSteps：1-3 条具体、今天就能做的练习。
-6. speech：把给孩子的话整理成一段适合朗读的口语，简短自然，不带 emoji 和符号。
-7. 全部用简体中文。`;
+2. forChild / forParent 里一次最多落在 1-2 个最该改的点，其余正向，绝不负面轰炸（proAssessment 可以全面，但给孩子的话要聚焦）。
+3. forChild：给孩子，像游戏闯关、第二人称、温暖鼓励，可用 emoji。
+4. forParent：给家长，零乐理、可照做，必须包含"该说什么 / 别说什么"以避免亲子冲突。
+5. 由你（App）来当"指出问题的人"，让家长只负责鼓励。
+6. practiceSteps：1-3 条具体、今天就能做的练习。
+7. speech：把给孩子的话整理成一段适合朗读的口语，简短自然，不带 emoji 和符号。
+8. 全部用简体中文。`;
 
 app.post('/coach', async (req, res) => {
   if (!API_KEY) {
     return res.status(503).json({ error: 'GEMINI_API_KEY 未配置，请在 server/.env 设置后重启' });
   }
-  const { audioBase64, mimeType, analysis } = req.body || {};
-  if (!analysis) return res.status(400).json({ error: '缺少 analysis 字段' });
+  const { audioBase64, mimeType, analysis, model } = req.body || {};
+  const useModel = model || MODEL; // 允许单次请求覆盖模型（用于对比测试）
+  // analysis 可选：有就作为"事实底线"注入；没有就让 Gemini 仅凭看/听判断。
 
   const userParts = [
     {
-      text:
-        '这是客观分析数据（JSON）：\n' +
-        JSON.stringify(analysis, null, 2) +
-        '\n\n请结合录音和以上数据，按规则生成点评。',
+      text: analysis
+        ? '这是客观分析数据（JSON，作为事实底线）：\n' +
+          JSON.stringify(analysis, null, 2) +
+          '\n\n请结合录音/视频和以上数据，按规则生成点评。'
+        : '没有提供客观分析数据，请仅凭这段录音/视频，按规则做你有把握的判断。',
     },
   ];
   if (audioBase64 && mimeType) {
@@ -85,7 +113,7 @@ app.post('/coach', async (req, res) => {
   };
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${API_KEY}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${useModel}:generateContent?key=${API_KEY}`;
     const r = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

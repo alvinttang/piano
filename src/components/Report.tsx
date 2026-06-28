@@ -19,9 +19,21 @@ interface Props {
   notes: Note[];
   isDemo: boolean;
   onRestart: () => void;
+  /** 多视频时显示的小标题（如文件名/第N个） */
+  headerLabel?: string;
+  /** 多视频时由外层统一放一个"再录一次"，单个报告自己隐藏 */
+  hideRestart?: boolean;
 }
 
-export function Report({ analysis, coaching, notes, isDemo, onRestart }: Props) {
+export function Report({
+  analysis,
+  coaching,
+  notes,
+  isDemo,
+  onRestart,
+  headerLabel,
+  hideRestart,
+}: Props) {
   const [tab, setTab] = useState<'child' | 'parent'>('child');
   const [speaking, setSpeaking] = useState(false);
 
@@ -38,6 +50,7 @@ export function Report({ analysis, coaching, notes, isDemo, onRestart }: Props) 
 
   return (
     <div className="report">
+      {headerLabel && <div className="report-label">{headerLabel}</div>}
       {isDemo && <div className="demo-badge">示例报告（用合成演奏生成）</div>}
 
       <ScoreRing score={analysis.overallScore} />
@@ -68,7 +81,24 @@ export function Report({ analysis, coaching, notes, isDemo, onRestart }: Props) 
         </div>
       )}
 
-      <h3 className="section-title">四个小维度 · 这次表现</h3>
+      {coaching.proAssessment && coaching.proAssessment.length > 0 && (
+        <>
+          <h3 className="section-title">老师专业点评 · 逐项</h3>
+          <div className="pro-list">
+            {coaching.proAssessment.map((p, i) => (
+              <div key={i} className="pro-item">
+                <div className="pro-head">
+                  <span className="pro-aspect">{p.aspect}</span>
+                  <span className="pro-rating">{p.rating}</span>
+                </div>
+                <p className="pro-obs">{p.observation}</p>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <h3 className="section-title">四个小维度 · 客观测量</h3>
       <div className="dims">
         {analysis.dimensions.map((d) => (
           <DimensionCard key={d.key} dim={d} />
@@ -92,9 +122,11 @@ export function Report({ analysis, coaching, notes, isDemo, onRestart }: Props) 
         {analysis.estimatedBpm ? ` · 约 ${analysis.estimatedBpm} BPM` : ''}
       </p>
 
-      <button className="primary big" onClick={onRestart}>
-        再录一次
-      </button>
+      {!hideRestart && (
+        <button className="primary big" onClick={onRestart}>
+          再录一次
+        </button>
+      )}
     </div>
   );
 }

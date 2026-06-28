@@ -6,6 +6,7 @@ import { ruleCoach } from './coach/ruleCoach';
 import { geminiCoach, geminiEnabled } from './coach/geminiProvider';
 import { stopSpeaking } from './coach/speak';
 import { DEMO_NOTES } from './sample/sampleNotes';
+import { DEMO_COACHING } from './sample/demoReport';
 import { Report } from './components/Report';
 import type { Analysis, Coaching, Note } from './types';
 
@@ -16,6 +17,8 @@ interface Result {
   coaching: Coaching;
   notes: Note[];
   isDemo: boolean;
+  /** 多视频时用于区分（文件名） */
+  label?: string;
 }
 
 export function App() {
@@ -24,7 +27,7 @@ export function App() {
   const [progress, setProgress] = useState(0);
   const [progressLabel, setProgressLabel] = useState('');
   const [error, setError] = useState('');
-  const [result, setResult] = useState<Result | null>(null);
+  const [results, setResults] = useState<Result[]>([]);
 
   const recorderRef = useRef<MicRecorder | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -60,23 +63,35 @@ export function App() {
       setProgressLabel('正在把琴声变成音符…');
       const notes = await transcribe(audioBuffer, (p) => setProgress(0.1 + p * 0.8));
 
-      await finishWith(notes, false, recording.blob);
+      const r = await buildResult(notes, false, recording.blob);
+      setResults([r]);
+      setProgress(1);
+      setStage('report');
     } catch (e) {
       setError(humanizeError(e));
       setStage('error');
     }
   };
 
-  const handleFile = async (file: File) => {
+  // 支持多文件：逐个转谱+分析+点评，分别评分。
+  const handleFiles = async (files: File[]) => {
     setError('');
     setStage('processing');
     try {
-      setProgressLabel('正在读取录音…');
-      setProgress(0.05);
-      const audioBuffer = await decodeToAudioBuffer(file);
-      setProgressLabel('正在把琴声变成音符…');
-      const notes = await transcribe(audioBuffer, (p) => setProgress(0.1 + p * 0.8));
-      await finishWith(notes, false, file);
+      const out: Result[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const prefix = files.length > 1 ? `第 ${i + 1}/${files.length} 个 · ` : '';
+        setProgressLabel(`${prefix}正在读取…`);
+        setProgress(0.02);
+        const audioBuffer = await decodeToAudioBuffer(file);
+        setProgressLabel(`${prefix}正在把琴声变成音符…`);
+        const notes = await transcribe(audioBuffer, (p) => setProgress(0.05 + p * 0.7));
+        out.push(await buildResult(notes, false, file, prefix, file.name));
+      }
+      setResults(out);
+      setProgress(1);
+      setStage('report');
     } catch (e) {
       setError(humanizeError(e));
       setStage('error');
@@ -87,24 +102,34 @@ export function App() {
     setProgressLabel('正在生成示例报告…');
     setStage('processing');
     setProgress(0.6);
-    // 给一点延迟让用户看到过渡
-    window.setTimeout(() => finishWith(DEMO_NOTES, true), 350);
+    window.setTimeout(() => {
+      // 示例直接用内置的 3.1-pro 专业点评，让没真琴/没 key 也能看到老师级报告。
+      const analysis = analyze(DEMO_NOTES);
+      setResults([{ analysis, coaching: DEMO_COACHING, notes: DEMO_NOTES, isDemo: true }]);
+      setProgress(1);
+      setStage('report');
+    }, 350);
   };
 
-  const finishWith = async (notes: Note[], isDemo: boolean, audioBlob?: Blob) => {
+  /** 把一段演奏算成一个 Result（分析 + 点评）。 */
+  const buildResult = async (
+    notes: Note[],
+    isDemo: boolean,
+    audioBlob?: Blob,
+    progressPrefix = '',
+    label?: string,
+  ): Promise<Result> => {
     setProgress(0.95);
     const analysis = analyze(notes);
     const useGemini = geminiEnabled() && !!audioBlob && !isDemo;
-    setProgressLabel(useGemini ? 'AI 老师正在听这段录音…' : '正在生成点评…');
+    setProgressLabel(`${progressPrefix}${useGemini ? 'AI 老师正在听…' : '正在生成点评…'}`);
     const coaching = useGemini ? await geminiCoach(analysis, audioBlob) : ruleCoach(analysis);
-    setResult({ analysis, coaching, notes, isDemo });
-    setProgress(1);
-    setStage('report');
+    return { analysis, coaching, notes, isDemo, label };
   };
 
   const restart = () => {
     stopSpeaking();
-    setResult(null);
+    setResults([]);
     setStage('welcome');
   };
 
@@ -116,21 +141,15 @@ export function App() {
       </header>
 
       {stage === 'welcome' && (
-        <Welcome onRecord={startRecording} onDemo={runDemo} onFile={handleFile} />
+        <Welcome onRecord={startRecording} onDemo={runDemo} onFiles={handleFiles} />
       )}
 
       {stage === 'recording' && <Recording elapsed={elapsed} onStop={stopRecording} />}
 
       {stage === 'processing' && <Processing progress={progress} label={progressLabel} />}
 
-      {stage === 'report' && result && (
-        <Report
-          analysis={result.analysis}
-          coaching={result.coaching}
-          notes={result.notes}
-          isDemo={result.isDemo}
-          onRestart={restart}
-        />
+      {stage === 'report' && results.length > 0 && (
+        <ReportList results={results} onRestart={restart} />
       )}
 
       {stage === 'error' && <ErrorView message={error} onRetry={restart} />}
@@ -138,14 +157,50 @@ export function App() {
   );
 }
 
+function ReportList({ results, onRestart }: { results: Result[]; onRestart: () => void }) {
+  const multi = results.length > 1;
+  return (
+    <div>
+      {multi && (
+        <div className="compare-bar">
+          <h3 className="section-title">{results.length} 段对比</h3>
+          {results.map((r, i) => (
+            <div key={i} className="compare-row">
+              <span className="compare-name">{r.label ?? `视频 ${i + 1}`}</span>
+              <span className="compare-score">{r.analysis.overallScore} 分</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {results.map((r, i) => (
+        <Report
+          key={i}
+          analysis={r.analysis}
+          coaching={r.coaching}
+          notes={r.notes}
+          isDemo={r.isDemo}
+          onRestart={onRestart}
+          headerLabel={multi ? r.label ?? `视频 ${i + 1}` : undefined}
+          hideRestart={multi}
+        />
+      ))}
+      {multi && (
+        <button className="primary big" onClick={onRestart}>
+          重新开始
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Welcome({
   onRecord,
   onDemo,
-  onFile,
+  onFiles,
 }: {
   onRecord: () => void;
   onDemo: () => void;
-  onFile: (file: File) => void;
+  onFiles: (files: File[]) => void;
 }) {
   return (
     <div className="welcome">
@@ -170,14 +225,15 @@ function Welcome({
         🎤 开始录音
       </button>
       <label className="ghost upload-label">
-        已经录好了？上传一段录音 →
+        已经录好了？上传视频（可多选，逐个评分）→
         <input
           type="file"
-          accept="audio/*,video/*"
+          accept="video/*,audio/*"
+          multiple
           style={{ display: 'none' }}
           onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onFile(f);
+            const files = Array.from(e.target.files ?? []);
+            if (files.length) onFiles(files);
           }}
         />
       </label>
