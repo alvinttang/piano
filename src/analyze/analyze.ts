@@ -130,12 +130,16 @@ function scoreSteadiness(iois: number[], basePulse: number): Dimension {
   };
 }
 
-function scoreFluency(iois: number[], basePulse: number): Dimension {
-  // 卡壳 = 异常长的间隔（超过 1.2 秒 且 超过 3 倍基础节拍），且不是最后一个间隔（结尾停顿正常）。
+function scoreFluency(onsets: number[], basePulse: number, duration: number): Dimension {
+  // 卡壳 = 演奏中途异常长的间隔（超过 1.2 秒 且 超过 3 倍基础节拍）。
+  // 校准修正：开头还没进入状态的停顿（前 10% 或前 2 秒）不算卡壳；结尾停顿也不算。
   const threshold = Math.max(1.2, basePulse * 3);
+  const settleEnd = Math.max(2, duration * 0.1);
   let stalls = 0;
-  for (let i = 0; i < iois.length - 1; i++) {
-    if (iois[i] > threshold) stalls++;
+  for (let i = 0; i < onsets.length - 1; i++) {
+    if (onsets[i] < settleEnd) continue; // 开头热身阶段，跳过
+    const gap = onsets[i + 1] - onsets[i];
+    if (gap > threshold) stalls++;
   }
   const score = clamp(100 - stalls * 18, 0, 100);
   return {
@@ -167,14 +171,24 @@ function scoreDynamics(notes: Note[]): Dimension {
   // 离群音：偏离均值 2 个标准差以上（突然过重/过轻）。
   const outliers = amps.filter((a) => Math.abs(a - m) > 2 * s).length;
   const outlierFrac = outliers / amps.length;
-  const score = clamp(Math.round(100 - cv * 55 - outlierFrac * 120), 0, 100);
+  // 校准修正：
+  //  - 乐曲本就有强弱起伏，CV 在 0.35 以下视为正常表现，不扣分；
+  //  - 离群音占比 <3% 视为检测噪声，不报给家长、不扣分。
+  const significantOutliers = outlierFrac >= 0.03;
+  const score = clamp(
+    Math.round(100 - Math.max(0, cv - 0.35) * 120 - Math.max(0, outlierFrac - 0.03) * 150),
+    0,
+    100,
+  );
   return {
     key: 'dynamics',
     title: '轻重均不均',
     rating: ratingFromScore(score),
     score,
     plainExplain: '每个音的轻重是否协调，有没有个别音突然砸得很重或几乎没声音。',
-    detail: `力度波动 ${(cv * 100).toFixed(0)}%${outliers ? `，${outliers} 个突兀音` : ''}`,
+    detail: significantOutliers
+      ? `力度波动 ${(cv * 100).toFixed(0)}%，${outliers} 个突兀音`
+      : `力度均匀（波动 ${(cv * 100).toFixed(0)}%）`,
   };
 }
 
@@ -237,7 +251,7 @@ export function analyze(notes: Note[]): Analysis {
   const { dim: paceDim, bpm } = scorePace(onsets, durationSeconds);
   const dimensions: Dimension[] = [
     scoreSteadiness(iois, basePulse),
-    scoreFluency(iois, basePulse),
+    scoreFluency(onsets, basePulse, durationSeconds),
     scoreDynamics(sorted),
     paceDim,
   ];

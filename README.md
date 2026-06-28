@@ -91,16 +91,37 @@ iPhone Safari (纯前端)
 
 ## 路线图(分阶段,每步独立可用)
 
-- **✅ 第一阶段(当前):纯前端,零后端零成本。** 录音→转谱→规则分析→中文点评→SpeechSynthesis 朗读。
-- **⬜ 第二阶段:点评升级为大模型生成 + 更温柔的 TTS。** 点评从模板变"有温度";仍可轻后端。
-  - 教练层已抽象成接口,接入只需替换 `src/coach/ruleCoach.ts` 为 LLM 实现(见下)。
-- **⬜ 第三阶段:后端代理 Gemini Live API,做真·实时语音对话。** 把分析指标注入会话,孩子能开口提问、App 基于真实弹奏数据回答。
+- **✅ 第一阶段:纯前端,零后端零成本。** 录音→转谱→规则分析→中文点评→SpeechSynthesis 朗读。
+- **✅ 第二阶段:Gemini 当"听音频的耳朵"。** `server/` 最小后端把录音+指标交给 Gemini 生成点评,
+  失败自动回退规则引擎。见下「接入 Gemini」。
+- **⬜ 第三阶段:Gemini Live 实时语音对话。** 把分析指标注入会话,孩子能开口提问、App 基于真实弹奏数据回答。
 
-### 接入大模型(第二阶段)
+### 接入 Gemini「听音频的耳朵」(已实现，需配 key)
 
-教练层输入是结构化的 `Analysis`,输出 `Coaching`。要换成 Claude / Gemini,只需实现同样签名的函数,
-并把分析指标作为 system context 注入,要求模型遵守同样的规则(先肯定、最多 1–2 个建议、双视角、冲突规避)。
-**API key 不要放进前端**——第二阶段起需要一个最小后端中转 key。
+`server/` 是一个最小后端:安全持有 Gemini key,把「录音 + 客观分析指标」交给 Gemini
+(原生听音频),让它判断算法测不出的东西(弹错/迟疑/音色/音乐性),并用客观指标约束它别瞎说,
+返回与规则引擎相同结构的双视角点评。前端有后端就走 Gemini、没有自动回退规则引擎(绝不白屏)。
+
+**为什么需要它:** 家长不懂琴,不能让家长当"专家耳朵";会听音频的 AI 才是那只耳朵。
+客观指标(速度/赶拍/停顿/力度)由算法给、不需要懂琴也准;音乐性判断由 Gemini 听。
+
+跑起来:
+
+```bash
+# 1. 后端
+cd server
+cp .env.example .env          # 填入你（轮换后）的 GEMINI_API_KEY
+npm install
+npm start                     # http://localhost:8787 ，访问 /health 自检
+
+# 2. 前端指向后端：在项目根建 .env.local
+echo 'VITE_COACH_API=http://localhost:8787' > ../.env.local
+npm run dev                   # 录音/上传后会自动让 Gemini 听并点评
+```
+
+> ⚠️ **key 绝不进前端代码、绝不提交**。`server/.env` 与 `.env.local` 都已被 .gitignore。
+> 生产部署时后端要单独托管(Cloud Run / Vercel / Cloudflare Workers 等),前端的
+> `VITE_COACH_API` 指向后端地址;GitHub Pages 只放纯前端,不会接触 key。
 
 ---
 

@@ -3,6 +3,7 @@ import { MicRecorder, decodeToAudioBuffer } from './audio/recorder';
 import { transcribe } from './transcribe/transcribe';
 import { analyze } from './analyze/analyze';
 import { ruleCoach } from './coach/ruleCoach';
+import { geminiCoach, geminiEnabled } from './coach/geminiProvider';
 import { stopSpeaking } from './coach/speak';
 import { DEMO_NOTES } from './sample/sampleNotes';
 import { Report } from './components/Report';
@@ -59,7 +60,7 @@ export function App() {
       setProgressLabel('正在把琴声变成音符…');
       const notes = await transcribe(audioBuffer, (p) => setProgress(0.1 + p * 0.8));
 
-      finishWith(notes, false);
+      await finishWith(notes, false, recording.blob);
     } catch (e) {
       setError(humanizeError(e));
       setStage('error');
@@ -75,7 +76,7 @@ export function App() {
       const audioBuffer = await decodeToAudioBuffer(file);
       setProgressLabel('正在把琴声变成音符…');
       const notes = await transcribe(audioBuffer, (p) => setProgress(0.1 + p * 0.8));
-      finishWith(notes, false);
+      await finishWith(notes, false, file);
     } catch (e) {
       setError(humanizeError(e));
       setStage('error');
@@ -90,11 +91,12 @@ export function App() {
     window.setTimeout(() => finishWith(DEMO_NOTES, true), 350);
   };
 
-  const finishWith = (notes: Note[], isDemo: boolean) => {
+  const finishWith = async (notes: Note[], isDemo: boolean, audioBlob?: Blob) => {
     setProgress(0.95);
-    setProgressLabel('正在生成点评…');
     const analysis = analyze(notes);
-    const coaching = ruleCoach(analysis);
+    const useGemini = geminiEnabled() && !!audioBlob && !isDemo;
+    setProgressLabel(useGemini ? 'AI 老师正在听这段录音…' : '正在生成点评…');
+    const coaching = useGemini ? await geminiCoach(analysis, audioBlob) : ruleCoach(analysis);
     setResult({ analysis, coaching, notes, isDemo });
     setProgress(1);
     setStage('report');
