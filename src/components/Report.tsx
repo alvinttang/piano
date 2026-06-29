@@ -53,7 +53,7 @@ export function Report({
       {headerLabel && <div className="report-label">{headerLabel}</div>}
       {isDemo && <div className="demo-badge">示例报告（用合成演奏生成）</div>}
 
-      <ScoreRing score={analysis.overallScore} />
+      <ScoreRing score={coaching.overallScore ?? analysis.overallScore} />
       <h2 className="headline">{coaching.headline}</h2>
 
       {isSpeechSupported() && (

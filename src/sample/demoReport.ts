@@ -5,6 +5,7 @@ import type { Coaching } from '../types';
 // 内置成"示例报告"，让没真琴/没配 key 的家长也能离线看到老师级的报告效果。
 
 export const DEMO_COACHING: Coaching = {
+  overallScore: 92, // 像评委/老师那样的整体分：孩子台上表现很好，分数应当鼓励
   proAssessment: [
     { aspect: '音准', rating: '基本准确', observation: '整体音准较好，没有明显的错音，旋律线条清晰。' },
     { aspect: '节奏', rating: '待提高', observation: '开头琶音（分解和弦）部分略显急促，音符之间的时值不够均匀。' },

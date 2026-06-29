@@ -28,6 +28,8 @@ app.get('/health', (_req, res) => {
 const RESPONSE_SCHEMA = {
   type: 'object',
   properties: {
+    // 整体评分 0-100，像鼓励型评委/老师那样给（对孩子友好、不苛刻）
+    overallScore: { type: 'integer' },
     // 专业逐项点评（像老师的评估量表）
     proAssessment: {
       type: 'array',
@@ -47,7 +49,7 @@ const RESPONSE_SCHEMA = {
     practiceSteps: { type: 'array', items: { type: 'string' } },
     speech: { type: 'string' },
   },
-  required: ['proAssessment', 'headline', 'forChild', 'forParent', 'practiceSteps', 'speech'],
+  required: ['overallScore', 'proAssessment', 'headline', 'forChild', 'forParent', 'practiceSteps', 'speech'],
 };
 
 const SYSTEM_PROMPT = `你是一位资深的钢琴教师，有丰富的儿童钢琴教学经验，同时懂儿童心理。
@@ -70,6 +72,11 @@ const SYSTEM_PROMPT = `你是一位资深的钢琴教师，有丰富的儿童钢
 【工作原则】
 - 客观数据是"事实底线"：不确定时以数据为准，绝不编造数据里没有的问题。
 - 专业但克制：宁可少说几条有把握的，也不要堆砌没把握的判断。
+
+【整体评分 overallScore（0-100）】像一位鼓励型的考级评委/老师那样打分，面向儿童，要温暖、不苛刻：
+- 一段完整、自信、没大错的演奏，正常就在 85-95 之间；非常出色可到 95+。
+- 只有出现明显、反复的问题（频繁错音、严重卡壳）才低于 75。
+- 分数要和你的逐项点评大体一致，但宁可偏鼓励，不要让孩子因为一个数字泄气。
 
 【面向家长/孩子的硬性规则】
 1. 永远先真诚肯定做得好的地方，再给建议。

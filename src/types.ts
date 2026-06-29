@@ -63,6 +63,8 @@ export interface ProAssessmentItem {
 export interface Coaching {
   /** 专业逐项点评（来自会听/看的大模型；规则引擎无此项） */
   proAssessment?: ProAssessmentItem[];
+  /** 整体评分 0-100：由会看/听的大模型像鼓励型老师那样给出（优先于客观平均分展示） */
+  overallScore?: number;
   /** 给孩子听/看的话：先肯定，再最多 1-2 个鼓励式建议 */
   forChild: string;
   /** 给家长看的话：怎么陪、该说什么、别说什么，零乐理 */
